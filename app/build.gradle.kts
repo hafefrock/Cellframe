@@ -12,6 +12,9 @@ android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
+  val enableNativeV8 =
+    project.findProperty("enableNativeV8")?.toString()?.toBoolean() == true
+
   defaultConfig {
     applicationId = "com.aistudio.celframe.qrxvzt"
     minSdk = 24
@@ -20,6 +23,26 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    if (enableNativeV8) {
+      ndk { abiFilters += "arm64-v8a" }
+      externalNativeBuild {
+        cmake {
+          cppFlags += listOf("-std=c++20", "-O3", "-fvisibility=hidden")
+          arguments += listOf("-DANDROID_STL=c++_static")
+        }
+      }
+    }
+  }
+
+  if (enableNativeV8) {
+    ndkVersion = "28.0.13004108"
+    externalNativeBuild {
+      cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

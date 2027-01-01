@@ -1,0 +1,112 @@
+name: Build V8 Prebuilt (android-arm64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      v8_version:
+        description: "V8 branch-heads tag or ref (e.g., 13.0.245.16)"
+        required: true
+        default: "13.0.245.16"
+      publish_release:
+        description: "Upload tar.gz to GitHub Releases"
+        required: true
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v8-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-v8-arm64:
+    # Pinned to ubuntu-24.04 so /tmp remains on disk (not tmpfs RAM disk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Free disk space on runner
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git curl python3 python3-pip pkg-config ninja-build xz-utils
+
+      - name: Install depot_tools
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+
+      - name: Fetch V8 source (shallow)
+        working-directory: ${{ runner.temp }}
+        env:
+          V8_REF: ${{ github.event.inputs.v8_version || '13.0.245.16' }}
+        run: |
+          mkdir -p v8-work && cd v8-work
+          fetch --no-history v8
+          cd v8
+          git fetch --depth=1 origin "refs/tags/${V8_REF}:refs/tags/${V8_REF}" || true
+          git checkout "refs/tags/${V8_REF}" || git checkout "${V8_REF}"
+          echo "target_os = [\"android\"]" >> ../.gclient
+          gclient sync -D --no-history --shallow
+
+      - name: Configure GN args for android-arm64 monolith
+        working-directory: ${{ runner.temp }}/v8-work/v8
+        run: |
+          mkdir -p out/android-arm64
+          cat <<'EOF' > out/android-arm64/args.gn
+          target_os = "android"
+          target_cpu = "arm64"
+          is_debug = false
+          is_component_build = false
+          symbol_level = 0
+          v8_monolithic = true
+          v8_use_external_startup_data = false
+          v8_enable_i18n_support = false
+          v8_enable_sandbox = false
+          v8_enable_pointer_compression = false
+          use_custom_libcxx = false
+          android_full_debug = false
+          EOF
+          gn gen out/android-arm64
+
+      - name: Build libv8_monolith.a
+        working-directory: ${{ runner.temp }}/v8-work/v8
+        run: |
+          ninja -C out/android-arm64 v8_monolith
+
+      - name: Package prebuilt archive
+        working-directory: ${{ runner.temp }}/v8-work/v8
+        run: |
+          PKG_DIR="${{ runner.temp }}/v8-android-arm64"
+          mkdir -p "${PKG_DIR}/lib" "${PKG_DIR}/include"
+          cp out/android-arm64/obj/libv8_monolith.a "${PKG_DIR}/lib/"
+          cp -R include/* "${PKG_DIR}/include/"
+          tar -C "${{ runner.temp }}" -czf "${{ runner.temp }}/v8-android-arm64.tar.gz" v8-android-arm64
+          ls -lh "${{ runner.temp }}/v8-android-arm64.tar.gz"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: v8-android-arm64
+          path: ${{ runner.temp }}/v8-android-arm64.tar.gz
+          retention-days: 30
+
+      - name: Publish to GitHub Release
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish_release == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'push' && github.ref_name || format('v8-{0}', github.event.inputs.v8_version) }}
+          name: V8 Android arm64 (${{ github.event.inputs.v8_version || github.ref_name }})
+          files: ${{ runner.temp }}/v8-android-arm64.tar.gz

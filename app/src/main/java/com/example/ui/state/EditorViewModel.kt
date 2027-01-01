@@ -9,8 +9,8 @@ import com.example.engine.EasingType
 import com.example.engine.EditorTool
 import com.example.engine.Keyframe
 import com.example.engine.KeyframeInterpolator
-import com.example.engine.KotlinFallbackScriptEngine
 import com.example.engine.LayerData
+import com.example.engine.ScriptEngineFactory
 import com.example.engine.LayerType
 import com.example.engine.RasterStrokeData
 import com.example.engine.SceneData
@@ -74,8 +74,9 @@ class EditorViewModel(
     application: Application
 ) : AndroidViewModel(application) {
 
-    // Swap point for GitHub Actions + V8 C++ NDK migration:
-    private val scriptEngine: ScriptEngine = KotlinFallbackScriptEngine()
+    // Automatically selects NativeV8ScriptEngine (C++/NDK) when libscript_v8.so is bundled
+    // via GitHub Actions (-PenableNativeV8=true), or KotlinFallbackScriptEngine in AI Studio.
+    private val scriptEngine: ScriptEngine = ScriptEngineFactory.create()
     private val videoExporter = VideoExporter(application.applicationContext)
 
     private val undoStack = ArrayDeque<SceneData>()

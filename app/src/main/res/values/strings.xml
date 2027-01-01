@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">CelFrame</string>
+    <string name="studio_resolution_fps">%1$d×%2$d · %3$d fps</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_onion_skin">Onion Skin</string>
+    <string name="action_export">Export</string>
+    <string name="action_layers">Layers</string>
+    <string name="action_add_layer">Add Layer</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_prev_frame">Previous Frame</string>
+    <string name="action_next_frame">Next Frame</string>
+    <string name="action_add_frame">Add Frame</string>
+    <string name="action_duplicate_frame">Duplicate Frame</string>
+    <string name="action_add_keyframe">Add Keyframe</string>
+    <string name="action_remove_keyframe">Remove Keyframe</string>
+    <string name="action_js_expression">JS Expression</string>
+    <string name="action_reset_view">Reset View</string>
+    <string name="action_clear_frame">Clear Cel</string>
+    <string name="tool_select">Select</string>
+    <string name="tool_brush">Brush</string>
+    <string name="tool_eraser">Eraser</string>
+    <string name="tool_vector">Vector</string>
+    <string name="tool_bone">Bone</string>
+    <string name="engine_badge_fallback">Kotlin Fallback · V8 Ready</string>
+    <string name="expression_editor_title">JS Expression Editor</string>
+    <string name="expression_apply">Apply &amp; Run</string>
+    <string name="expression_test_error">Simulate Error</string>
+    <string name="expression_test_timeout">Test Timeout</string>
+    <string name="export_dialog_title">Export Video</string>
+    <string name="export_start">Export MP4</string>
+    <string name="export_cancel">Close</string>
+    <string name="export_complete">Saved to Movies/CelFrame</string>
+</resources>

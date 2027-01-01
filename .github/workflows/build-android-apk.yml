@@ -1,10 +1,10 @@
-name: Build CelFrame APK (with Native V8 arm64)
+name: Build CelFrame APK (Native V8 arm64-v8a + armeabi-v7a)
 
 on:
   workflow_dispatch:
     inputs:
       v8_release_tag:
-        description: "GitHub Release tag containing v8-android-arm64.tar.gz (empty = latest v8-* release)"
+        description: "GitHub Release tag containing both v8-android-*.tar.gz bundles (empty = latest v8-* release)"
         required: false
         default: ""
   push:
@@ -17,7 +17,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -34,14 +34,12 @@ jobs:
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.0.13004108 cmake;3.22.1"
 
-      - name: Download prebuilt V8 arm64 release
+      - name: Download prebuilt V8 bundles (arm64-v8a + armeabi-v7a)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_INPUT: ${{ github.event.inputs.v8_release_tag }}
         run: |
           set -euo pipefail
-          TARGET_DIR="app/src/main/cpp/prebuilt/v8-arm64"
-          mkdir -p "$TARGET_DIR"
 
           if [ -n "$TAG_INPUT" ]; then
             TAG="$TAG_INPUT"
@@ -50,38 +48,54 @@ jobs:
           fi
 
           if [ -z "$TAG" ]; then
-            echo "ERROR: No v8-* GitHub Release found. Run 'Build V8 Prebuilt (android-arm64)' first."
+            echo "ERROR: No v8-* GitHub Release found. Run 'Build V8 Prebuilt (arm64-v8a + armeabi-v7a)' first."
             exit 1
           fi
 
-          echo "Downloading v8-android-arm64.tar.gz from release $TAG..."
-          gh release download "$TAG" --pattern "v8-android-arm64.tar.gz" --dir /tmp
-          tar -xzf /tmp/v8-android-arm64.tar.gz -C /tmp
-          cp -R /tmp/v8-android-arm64/* "$TARGET_DIR/"
-          ls -lh "$TARGET_DIR/lib/libv8_monolith.a"
+          for ABI in arm64-v8a armeabi-v7a; do
+            ARCHIVE="v8-android-${ABI}.tar.gz"
+            TARGET_DIR="app/src/main/cpp/prebuilt/v8-${ABI}"
+            mkdir -p "$TARGET_DIR"
+            echo "Downloading ${ARCHIVE} from release ${TAG}..."
+            gh release download "$TAG" --pattern "$ARCHIVE" --dir /tmp
+            rm -rf "/tmp/v8-android-${ABI}"
+            tar -xzf "/tmp/${ARCHIVE}" -C /tmp
+            cp -R "/tmp/v8-android-${ABI}/"* "$TARGET_DIR/"
+            ls -lh "$TARGET_DIR/lib/libv8_monolith.a"
+          done
 
       - name: Grant execute permission to Gradle wrapper
         run: chmod +x gradlew
 
-      - name: Build Debug APK with Native V8 enabled
+      - name: Build Debug APK with Native V8 (arm64-v8a + armeabi-v7a)
         run: ./gradlew :app:assembleDebug -PenableNativeV8=true --stacktrace
 
-      - name: Verify 16 KB page alignment of libscript_v8.so
+      - name: Verify native libraries & 16 KB alignment (arm64-v8a)
         run: |
           set -euo pipefail
-          SO_PATH=$(find app/build -name "libscript_v8.so" -path "*arm64-v8a*" | head -n 1)
-          echo "Inspecting: $SO_PATH"
           OBJDUMP="$ANDROID_SDK_ROOT/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
-          "$OBJDUMP" -p "$SO_PATH" | grep LOAD | tee /tmp/load_segments.txt
+
+          for ABI in arm64-v8a armeabi-v7a; do
+            SO_PATH=$(find app/build -name "libscript_v8.so" -path "*${ABI}*" | head -n 1)
+            if [ -z "$SO_PATH" ]; then
+              echo "ERROR: Missing libscript_v8.so for ${ABI}!"
+              exit 1
+            fi
+            ls -lh "$SO_PATH"
+          done
+
+          ARM64_SO=$(find app/build -name "libscript_v8.so" -path "*arm64-v8a*" | head -n 1)
+          echo "Inspecting ELF LOAD alignment: $ARM64_SO"
+          "$OBJDUMP" -p "$ARM64_SO" | grep LOAD | tee /tmp/load_segments.txt
           if ! grep -qE "align 2\*\*14|align 2\*\*16" /tmp/load_segments.txt; then
-            echo "ERROR: libscript_v8.so is not 16 KB page aligned!"
+            echo "ERROR: arm64-v8a libscript_v8.so is not 16 KB page aligned!"
             exit 1
           fi
-          echo "16 KB alignment verified."
+          echo "Both ABIs built and arm64-v8a 16 KB alignment verified."
 
       - name: Upload CelFrame Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: celframe-arm64-v8-debug-apk
+          name: celframe-arm-v8-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14

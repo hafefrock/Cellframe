@@ -1,4 +1,4 @@
-name: Build V8 Prebuilt (android-arm64)
+name: Build V8 Prebuilt (arm64-v8a + armeabi-v7a)
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         default: "13.0.245.16"
       publish_release:
-        description: "Upload tar.gz to GitHub Releases"
+        description: "Upload both tar.gz bundles to GitHub Releases"
         required: true
         type: boolean
         default: true
@@ -20,10 +20,19 @@ permissions:
   contents: write
 
 jobs:
-  build-v8-arm64:
+  build-v8:
+    name: Build V8 (${{ matrix.android_abi }})
     # Pinned to ubuntu-24.04 so /tmp remains on disk (not tmpfs RAM disk)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android_abi: arm64-v8a
+            v8_cpu: arm64
+          - android_abi: armeabi-v7a
+            v8_cpu: arm
 
     steps:
       - name: Free disk space on runner
@@ -61,13 +70,18 @@ jobs:
           echo "target_os = [\"android\"]" >> ../.gclient
           gclient sync -D --no-history --shallow
 
-      - name: Configure GN args for android-arm64 monolith
+      - name: Configure GN args for ${{ matrix.android_abi }}
         working-directory: ${{ runner.temp }}/v8-work/v8
+        env:
+          V8_CPU: ${{ matrix.v8_cpu }}
+          ANDROID_ABI: ${{ matrix.android_abi }}
         run: |
-          mkdir -p out/android-arm64
-          cat <<'EOF' > out/android-arm64/args.gn
+          OUT_DIR="out/android-${ANDROID_ABI}"
+          mkdir -p "${OUT_DIR}"
+
+          cat <<EOF > "${OUT_DIR}/args.gn"
           target_os = "android"
-          target_cpu = "arm64"
+          target_cpu = "${V8_CPU}"
           is_debug = false
           is_component_build = false
           symbol_level = 0
@@ -79,34 +93,63 @@ jobs:
           use_custom_libcxx = false
           android_full_debug = false
           EOF
-          gn gen out/android-arm64
 
-      - name: Build libv8_monolith.a
+          if [ "${ANDROID_ABI}" = "armeabi-v7a" ]; then
+            cat <<'EOF' >> "${OUT_DIR}/args.gn"
+          v8_target_cpu = "arm"
+          arm_version = 7
+          arm_float_abi = "softfp"
+          EOF
+          fi
+
+          gn gen "${OUT_DIR}"
+
+      - name: Build libv8_monolith.a (${{ matrix.android_abi }})
         working-directory: ${{ runner.temp }}/v8-work/v8
         run: |
-          ninja -C out/android-arm64 v8_monolith
+          ninja -C "out/android-${{ matrix.android_abi }}" v8_monolith
 
-      - name: Package prebuilt archive
+      - name: Package prebuilt archive (${{ matrix.android_abi }})
         working-directory: ${{ runner.temp }}/v8-work/v8
+        env:
+          ANDROID_ABI: ${{ matrix.android_abi }}
         run: |
-          PKG_DIR="${{ runner.temp }}/v8-android-arm64"
+          PKG_NAME="v8-android-${ANDROID_ABI}"
+          PKG_DIR="${{ runner.temp }}/${PKG_NAME}"
           mkdir -p "${PKG_DIR}/lib" "${PKG_DIR}/include"
-          cp out/android-arm64/obj/libv8_monolith.a "${PKG_DIR}/lib/"
+          cp "out/android-${ANDROID_ABI}/obj/libv8_monolith.a" "${PKG_DIR}/lib/"
           cp -R include/* "${PKG_DIR}/include/"
-          tar -C "${{ runner.temp }}" -czf "${{ runner.temp }}/v8-android-arm64.tar.gz" v8-android-arm64
-          ls -lh "${{ runner.temp }}/v8-android-arm64.tar.gz"
+          tar -C "${{ runner.temp }}" -czf "${{ runner.temp }}/${PKG_NAME}.tar.gz" "${PKG_NAME}"
+          ls -lh "${{ runner.temp }}/${PKG_NAME}.tar.gz"
 
-      - name: Upload workflow artifact
+      - name: Upload workflow artifact (${{ matrix.android_abi }})
         uses: actions/upload-artifact@v4
         with:
-          name: v8-android-arm64
-          path: ${{ runner.temp }}/v8-android-arm64.tar.gz
+          name: v8-android-${{ matrix.android_abi }}
+          path: ${{ runner.temp }}/v8-android-${{ matrix.android_abi }}.tar.gz
           retention-days: 30
 
-      - name: Publish to GitHub Release
-        if: ${{ github.event_name == 'push' || github.event.inputs.publish_release == 'true' }}
+  publish-release:
+    name: Publish Dual-ABI GitHub Release
+    needs: build-v8
+    if: ${{ github.event_name == 'push' || github.event.inputs.publish_release == 'true' }}
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download built V8 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/v8-artifacts
+          merge-multiple: true
+
+      - name: List release files
+        run: ls -lh /tmp/v8-artifacts
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'push' && github.ref_name || format('v8-{0}', github.event.inputs.v8_version) }}
-          name: V8 Android arm64 (${{ github.event.inputs.v8_version || github.ref_name }})
-          files: ${{ runner.temp }}/v8-android-arm64.tar.gz
+          name: V8 Android arm64-v8a + armeabi-v7a (${{ github.event.inputs.v8_version || github.ref_name }})
+          files: |
+            /tmp/v8-artifacts/v8-android-arm64-v8a.tar.gz
+            /tmp/v8-artifacts/v8-android-armeabi-v7a.tar.gz

@@ -11,7 +11,7 @@ package com.example.engine
  */
 class NativeV8ScriptEngine : ScriptEngine {
 
-    override val backendName: String = "V8 Native (arm64-v8a)"
+    override val backendName: String = "V8 Native (ARM)"
 
     override fun init(sceneWidth: Int, sceneHeight: Int, fps: Int, nodeCount: Int) {
         nativeInit(sceneWidth, sceneHeight, fps, nodeCount)

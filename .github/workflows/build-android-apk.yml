@@ -1,4 +1,4 @@
-name: Build CelFrame APK (Native V8 arm64-v8a + armeabi-v7a)
+name: Build CelFrame APK (Rust Core + C++ V8, arm64-v8a + armeabi-v7a)
 
 on:
   workflow_dispatch:
@@ -34,6 +34,37 @@ jobs:
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.0.13004108 cmake;3.22.1"
 
+      - name: Set up Rust toolchain (arm64-v8a + armeabi-v7a)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Run Rust core unit tests
+        working-directory: engine_rust
+        run: cargo test --locked || cargo test
+
+      - name: Build Rust libanim_engine.so for arm64-v8a and armeabi-v7a
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.0.13004108
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a
+
+          # arm64-v8a with explicit 16 KB page alignment
+          RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+            cargo ndk -t arm64-v8a -o app/src/main/jniLibs \
+            build --manifest-path engine_rust/Cargo.toml --release
+
+          # armeabi-v7a (32-bit ARM)
+          cargo ndk -t armeabi-v7a -o app/src/main/jniLibs \
+            build --manifest-path engine_rust/Cargo.toml --release
+
+          ls -lh app/src/main/jniLibs/arm64-v8a/libanim_engine.so
+          ls -lh app/src/main/jniLibs/armeabi-v7a/libanim_engine.so
+
       - name: Download prebuilt V8 bundles (arm64-v8a + armeabi-v7a)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,7 +98,7 @@ jobs:
       - name: Grant execute permission to Gradle wrapper
         run: chmod +x gradlew
 
-      - name: Build Debug APK with Native V8 (arm64-v8a + armeabi-v7a)
+      - name: Build Debug APK with Rust Core + Native V8
         run: ./gradlew :app:assembleDebug -PenableNativeV8=true --stacktrace
 
       - name: Verify native libraries & 16 KB alignment (arm64-v8a)
@@ -76,26 +107,30 @@ jobs:
           OBJDUMP="$ANDROID_SDK_ROOT/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
 
           for ABI in arm64-v8a armeabi-v7a; do
-            SO_PATH=$(find app/build -name "libscript_v8.so" -path "*${ABI}*" | head -n 1)
-            if [ -z "$SO_PATH" ]; then
-              echo "ERROR: Missing libscript_v8.so for ${ABI}!"
-              exit 1
-            fi
-            ls -lh "$SO_PATH"
+            for LIB in libscript_v8.so libanim_engine.so; do
+              SO_PATH=$(find app/build -name "$LIB" -path "*${ABI}*" | head -n 1)
+              if [ -z "$SO_PATH" ]; then
+                echo "ERROR: Missing ${LIB} for ${ABI}!"
+                exit 1
+              fi
+              ls -lh "$SO_PATH"
+            done
           done
 
-          ARM64_SO=$(find app/build -name "libscript_v8.so" -path "*arm64-v8a*" | head -n 1)
-          echo "Inspecting ELF LOAD alignment: $ARM64_SO"
-          "$OBJDUMP" -p "$ARM64_SO" | grep LOAD | tee /tmp/load_segments.txt
-          if ! grep -qE "align 2\*\*14|align 2\*\*16" /tmp/load_segments.txt; then
-            echo "ERROR: arm64-v8a libscript_v8.so is not 16 KB page aligned!"
-            exit 1
-          fi
-          echo "Both ABIs built and arm64-v8a 16 KB alignment verified."
+          for LIB in libscript_v8.so libanim_engine.so; do
+            ARM64_SO=$(find app/build -name "$LIB" -path "*arm64-v8a*" | head -n 1)
+            echo "Inspecting ELF LOAD alignment: $ARM64_SO"
+            "$OBJDUMP" -p "$ARM64_SO" | grep LOAD | tee /tmp/load_segments.txt
+            if ! grep -qE "align 2\*\*14|align 2\*\*16" /tmp/load_segments.txt; then
+              echo "ERROR: arm64-v8a ${LIB} is not 16 KB page aligned!"
+              exit 1
+            fi
+          done
+          echo "Rust + V8 dual-ABI libraries verified and 16 KB aligned."
 
       - name: Upload CelFrame Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: celframe-arm-v8-debug-apk
+          name: celframe-rust-v8-arm-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14

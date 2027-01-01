@@ -1,0 +1,18 @@
+[package]
+name = "anim_engine"
+version = "0.1.0"
+edition = "2021"
+description = "CelFrame memory-safe Rust core engine: scene transforms, 2-bone IK, tile raster cache, undo deltas, and SVG helpers."
+
+[lib]
+name = "anim_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

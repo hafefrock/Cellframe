@@ -51,6 +51,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             git curl python3 python3-pip pkg-config ninja-build xz-utils
+          if [ "${{ matrix.android_abi }}" = "armeabi-v7a" ]; then
+            sudo dpkg --add-architecture i386
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends \
+              libc6-i386 libc6:i386 libstdc++6:i386 libgcc-s1:i386 libatomic1:i386 zlib1g:i386
+            ls -la /lib/ld-linux.so.2 /lib/i386-linux-gnu/ld-linux.so.2 || true
+          fi
 
       - name: Install depot_tools
         run: |
@@ -107,7 +114,19 @@ jobs:
       - name: Build libv8_monolith.a (${{ matrix.android_abi }})
         working-directory: ${{ runner.temp }}/v8-work/v8
         run: |
-          ninja -C "out/android-${{ matrix.android_abi }}" v8_monolith
+          OUT_DIR="out/android-${{ matrix.android_abi }}"
+          if ! ninja -C "${OUT_DIR}" v8_monolith; then
+            echo "=== Host tool diagnostics ==="
+            ls -la "${OUT_DIR}/clang_x86_v8_arm/" 2>/dev/null | head -n 30 || true
+            TOOL="${OUT_DIR}/clang_x86_v8_arm/bytecode_builtins_list_generator"
+            if [ -f "$TOOL" ]; then
+              file "$TOOL" || true
+              readelf -l "$TOOL" | grep -A1 INTERP || true
+              ldd "$TOOL" || true
+            fi
+            ls -la /lib/ld-linux.so.2 /lib/i386-linux-gnu/ld-linux.so.2 2>/dev/null || true
+            exit 1
+          fi
 
       - name: Package prebuilt archive (${{ matrix.android_abi }})
         working-directory: ${{ runner.temp }}/v8-work/v8

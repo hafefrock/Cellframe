@@ -84,4 +84,14 @@ class EngineUnitTest {
 
         engine.release()
     }
+
+    @Test
+    fun coreEngineIkAndSvgCount() {
+        val core = com.example.engine.KotlinFallbackCoreEngine()
+        val out = FloatArray(2)
+        assertTrue(core.solveTwoBoneIk(0f, 0f, 200f, 0f, 100f, 100f, 1f, out))
+        assertTrue(kotlin.math.abs(out[0]) < 2f)
+        assertTrue(kotlin.math.abs(out[1]) < 4f)
+        assertEquals(4, core.countSvgCommands("M 0 0 L 10 10 C 1 2 3 4 5 6 Z"))
+    }
 }

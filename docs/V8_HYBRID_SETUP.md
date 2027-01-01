@@ -1,24 +1,16 @@
-# CelFrame Hybrid V8 (C++ NDK: `arm64-v8a` + `armeabi-v7a`)
+# CelFrame Arsitektur Hybrid 3-Lapis (Kotlin + Rust + C++ V8)
 
-Proyek ini mendukung **dua ABI ARM** (`arm64-v8a` 64-bit dan `armeabi-v7a` 32-bit) sambil tetap berjalan mulus di **Google AI Studio Build Mode** (tanpa NDK/C++).
+Proyek ini menggunakan pembagian tanggung jawab yang paling optimal untuk **arm64-v8a (64-bit)** dan **armeabi-v7a (32-bit)** sambil tetap bisa di-build mulus di **Google AI Studio Build Mode**:
 
-1. **Google AI Studio Build Mode**  
-   Flag `enableNativeV8` bernilai `false`, sehingga Gradle melewati CMake/NDK dan `ScriptEngineFactory.create()` otomatis memakai `KotlinFallbackScriptEngine`.
+1. **Kotlin / Jetpack Compose (`app/src/main/java/`)**
+   - UI studio, timeline 24 fps, layer panel, gestur pan/pinch-zoom, editor ekspresi JS, Skia `Canvas`, dan export MP4 `MediaCodec`.
+   - Otomatis memilih engine native via `ScriptEngineFactory` & `AnimationCoreFactory`, atau fallback Kotlin di dalam AI Studio.
+2. **Rust Core (`engine_rust/` → `libanim_engine.so`)**
+   - Struktur transform flat (`STRIDE = 8`), interpolasi easing, *2-bone analytical IK solver*, *sparse tile raster cache* (256×256), dan helper SVG path.
+   - Di-compile lewat **`cargo-ndk`** dengan 16 KB page alignment pada `arm64-v8a`.
+3. **C++ V8 Wrapper (`app/src/main/cpp/` → `libscript_v8.so`)**
+   - Pembungkus tipis V8 Isolate single-threaded, `Float32Array` zero-copy, watchdog `TerminateExecution()`, dan C API murni (`script_v8.h`).
 
-2. **GitHub Actions + V8 C++ NDK (`arm64-v8a` & `armeabi-v7a`)**  
-   Workflow matrix membangun kedua binary `libv8_monolith.a`, lalu workflow APK men-link `libscript_v8.so` untuk masing-masing ABI (`-PenableNativeV8=true`) dengan **16 KB page alignment** pada `arm64-v8a`.
-
-## Langkah Setelah Download ZIP dari AI Studio
-
-1. **Push** proyek ini ke repository GitHub (repo **publik** disarankan karena runner `ubuntu-24.04` gratis mendapat 4 vCPU / 16 GB RAM).
-2. Di tab **Actions**, jalankan **`Build V8 Prebuilt (arm64-v8a + armeabi-v7a)`** untuk membuat 1 GitHub Release (`v8-...`) berisi:
-   - `v8-android-arm64-v8a.tar.gz`
-   - `v8-android-armeabi-v7a.tar.gz`
-3. Jalankan **`Build CelFrame APK (Native V8 arm64-v8a + armeabi-v7a)`** → download artifact **`celframe-arm-v8-debug-apk`**.
-
-## File Terkait
-- `.github/workflows/build-v8-arm.yml` — matrix build `arm64-v8a` (`target_cpu = "arm64"`) & `armeabi-v7a` (`target_cpu = "arm"`, `arm_version = 7`, `arm_float_abi = "softfp"`), lalu gabung keduanya ke 1 Release.
-- `.github/workflows/build-android-apk.yml` — download kedua arsip, compile kedua `.so`, verifikasi alignment 16 KB `arm64-v8a`, dan upload APK.
-- `app/src/main/cpp/CMakeLists.txt` — otomatis memilih `prebuilt/v8-${ANDROID_ABI}` untuk masing-masing ABI.
-- `app/src/main/cpp/script_v8.h` & `script_v8.cpp` — C API murni, single-threaded V8 Isolate, `Float32Array` zero-copy, watchdog timeout, dan JNI bindings.
-- `app/src/main/java/com/example/engine/NativeV8ScriptEngine.kt` — wrapper JNI + `ScriptEngineFactory`.
+## Urutan Menjalankan di GitHub Actions
+1. **Jalankan dulu:** **`Build V8 Prebuilt (arm64-v8a + armeabi-v7a)`** (membuat 1 GitHub Release `v8-...` berisi kedua arsip `.tar.gz`).
+2. **Lalu jalankan:** **`Build CelFrame APK (Rust Core + C++ V8, arm64-v8a + armeabi-v7a)`** — menjalankan `cargo test`, compile `libanim_engine.so` (`cargo-ndk`), mengunduh V8, compile `libscript_v8.so`, memverifikasi alignment 16 KB kedua `.so` `arm64-v8a`, dan mengunggah artifact **`celframe-rust-v8-arm-debug-apk`**.
